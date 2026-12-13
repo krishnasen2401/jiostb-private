@@ -706,17 +706,28 @@ def init_task_queue(dialect=None):
         # Validity dates (2037 formats)
         (f"{root}.JSTB.USB.DebugValidityDate", "xsd:string", "2037-01-01_00:00:00", False),
         (f"{root}.JSTB.USB.DebugValidityDate", "xsd:string", "31-12-2037 23:59:59", False),
-        (f"{root}.JSTB.USB.DebugValidityDate", "xsd:dateTime", "2037-12-31T23:59:59.000Z", False),
+        (f"{root}.JSTB.USB.DebugValidityDate", "xsd:dateTime", "2037-12-31T23:59:59+0000", False),
         (f"{root}.JioSTB.USB.DebugValidityDate", "xsd:string", "2037-01-01_00:00:00", False),
         (f"{root}.JioSTB.USB.DebugValidityDate", "xsd:string", "31-12-2037 23:59:59", False),
-        (f"{root}.JioSTB.USB.DebugValidityDate", "xsd:dateTime", "2037-12-31T23:59:59.000Z", False),
+        (f"{root}.JioSTB.USB.DebugValidityDate", "xsd:dateTime", "2037-12-31T23:59:59+0000", False),
         
         # USBDebugging flags (boolean & string & int)
         (f"{root}.JSTB.USB.USBDebugging", "xsd:boolean", "true", True),
         (f"{root}.JSTB.USB.USBDebugging", "xsd:boolean", "1", True),
         (f"{root}.JioSTB.USB.USBDebugging", "xsd:boolean", "true", True),
         (f"{root}.JioSTB.USB.USBDebugging", "xsd:boolean", "1", True),
-        
+
+        # Security.AccessControl.InstallUnknownSources (true) - per TR069.apk's
+        # MDMFeatures: "1"/"true" -> disableunknownsource() -> clearUserRestriction
+        # ("no_install_unknown_sources"), un-greying "Install unknown apps".
+        # ("0"/"false" -> enableunknownsource() -> addUserRestriction, i.e. locks it.)
+        (f"{root}.JSTB.Security.AccessControl.InstallUnknownSources", "xsd:boolean", "true", False),
+        (f"{root}.JSTB.Security.AccessControl.InstallUnknownSources", "xsd:boolean", "1", False),
+        (f"{root}.JSTB.Security.AccessControl.InstallUnknownSources", "xsd:string", "true", False),
+        (f"{root}.JioSTB.Security.AccessControl.InstallUnknownSources", "xsd:boolean", "true", False),
+        (f"{root}.JioSTB.Security.AccessControl.InstallUnknownSources", "xsd:boolean", "1", False),
+        (f"{root}.JioSTB.Security.AccessControl.InstallUnknownSources", "xsd:string", "true", False),
+
         # FOTA Disable
         (f"{root}.JSTB.FOTA.Disable", "xsd:boolean", "true", False),
         (f"{root}.JioSTB.FOTA.Disable", "xsd:boolean", "true", False),
@@ -725,10 +736,10 @@ def init_task_queue(dialect=None):
         # FOTA Downgrade Enable (Always enabled by default for FOTA/recovery downgrade flexibility)
         (f"{root}.JioSTB.FOTA.DowngradeEnable", "xsd:boolean", "true", False),
         (f"{root}.JioSTB.FOTA.DowngradeEnable", "xsd:string", "true", False),
-        (f"{root}.JioSTB.FOTA.DowngradeValidityDate", "xsd:dateTime", "2037-12-31T23:59:59.000Z", False),
+        (f"{root}.JioSTB.FOTA.DowngradeValidityDate", "xsd:dateTime", "2037-12-31T23:59:59+0000", False),
         (f"{root}.JSTB.FOTA.DowngradeEnable", "xsd:boolean", "true", False),
         (f"{root}.JSTB.FOTA.DowngradeEnable", "xsd:string", "true", False),
-        (f"{root}.JSTB.FOTA.DowngradeValidityDate", "xsd:dateTime", "2037-12-31T23:59:59.000Z", False),
+        (f"{root}.JSTB.FOTA.DowngradeValidityDate", "xsd:dateTime", "2037-12-31T23:59:59+0000", False),
 
         # NTP Time Sync Repair (queued after ADB unlock so unsupported trees cannot block ADB)
         (f"{root}.Time.Enable", "xsd:boolean", "true", False),
@@ -739,7 +750,7 @@ def init_task_queue(dialect=None):
         candidates.extend([
             (f"{root}.JioSTB.Debugging.CommandLine.Enable", "xsd:unsignedInt", "1", False),
             (f"{root}.JioSTB.Debugging.CommandLine.OnBootExecuteCmd", "xsd:string", "id", False),
-            (f"{root}.JioSTB.Debugging.CommandLine.ValidityDate", "xsd:dateTime", "2037-12-31T23:59:59.000Z", False),
+            (f"{root}.JioSTB.Debugging.CommandLine.ValidityDate", "xsd:dateTime", "2037-12-31T23:59:59+0000", False),
             (f"{root}.JioSTB.Debugging.CommandLine.SaveToFile", "xsd:unsignedInt", "1", False),
         ])
     for name, ptype, val, is_adb in candidates:
@@ -1244,7 +1255,7 @@ def handle(conn, addr):
                             if "debugging.log." in low or "ssuconfigdate" in low or ("command." in low and not _cli_args.clu_probe):
                                 continue
                             if ("usb" in low and "date" in low) or "debugvaliditydate" in low:
-                                _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:dateTime", "val": "2037-12-31T23:59:59.000Z", "is_adb": False, "desc": f"Discovered {name}"})
+                                _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:dateTime", "val": "2037-12-31T23:59:59+0000", "is_adb": False, "desc": f"Discovered {name}"})
                                 _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:string", "val": "2037-01-01_00:00:00", "is_adb": False, "desc": f"Discovered {name}"})
                                 _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:string", "val": "31-12-2037 23:59:59", "is_adb": False, "desc": f"Discovered {name}"})
                             elif "usbdebugging" in low or ("adb" in low and writable):
@@ -1256,7 +1267,7 @@ def handle(conn, addr):
                                 _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:boolean", "val": "true", "is_adb": False, "desc": f"Discovered {name}"})
                                 _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:string", "val": "true", "is_adb": False, "desc": f"Discovered {name}"})
                             elif "fota" in low and "downgradevaliditydate" in low:
-                                _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:dateTime", "val": "2037-12-31T23:59:59.000Z", "is_adb": False, "desc": f"Discovered {name}"})
+                                _queue_unique({"type": "set_param", "name": name, "ptype": "xsd:dateTime", "val": "2037-12-31T23:59:59+0000", "is_adb": False, "desc": f"Discovered {name}"})
                     for a in reversed(new_actions):
                         sess["tasks"].insert(0, a)
                 else:
