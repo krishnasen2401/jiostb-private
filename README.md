@@ -4,7 +4,7 @@
   <a href="https://github.com/krishnasen2401/jiostb/stargazers"><img src="https://img.shields.io/github/stars/krishnasen2401/jiostb?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"></a>
   <a href="https://github.com/krishnasen2401/jiostb/network/members"><img src="https://img.shields.io/github/forks/krishnasen2401/jiostb?style=for-the-badge&logo=github&color=blue" alt="GitHub Forks"></a>
   <a href="https://github.com/krishnasen2401/jiostb/issues"><img src="https://img.shields.io/github/issues/krishnasen2401/jiostb?style=for-the-badge&color=red" alt="GitHub Issues"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue.svg?style=for-the-badge" alt="License: AGPL-3.0"></a>
 </p>
 
 > ⭐ **If this project helped unlock, debloat, or revive your Jio STB, please support us by starring this repository on GitHub!**  
@@ -630,4 +630,7 @@ This toolkit builds upon the foundational reverse-engineering and research contr
 ---
 
 ## 📜 License & Disclaimers
-This project is intended strictly for security research, interoperability testing, and device ownership rights. All product names, logos, and brands are property of their respective owners.
+- **License:** Licensed under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)**.
+- **Free & Unaffiliated:** This repository is completely **free and open-source** and has **no affiliation** with commercial, paywalled, or HWID-locked wrappers (such as *Spiral STB Tool Suite* / `api.365services.in`).
+- **Copyleft Notice:** Any distributed binary, GUI wrapper, fork, or network-hosted service that includes or adapts scripts, certificates, or logic from this repository **must** preserve original copyright notices and release its complete corresponding source code under **AGPL-3.0**.
+- **Research Disclaimer:** This project is intended strictly for security research, interoperability testing, and device ownership rights. All product names, logos, and brands are property of their respective owners.
