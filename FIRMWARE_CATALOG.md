@@ -23,6 +23,7 @@ The **Franklin** platform is powered by the Amlogic S905X2 SoC and unified acros
 | Model Code | Device Target | Firmware Version | Android OS | Package Size | Direct Download URL |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **S002C_45** | JHS C200 v3 (`franklin_sdmc`) | `11.4.5` *(Partial OTA)* | **Android 11** | **98,118,159 bytes** (~93.6 MB) | [Download](https://fota.slv.kai.jiophone.net/BHTS/DIN1052/S002C_45/OFdvLmgGAd.zip) |
+| **S002B_45** | JHS B200 / C200 v2 (`franklin_skyworth`) | `11.4.5` *(Partial OTA)* | **Android 11** | **98,147,395 bytes** (~93.6 MB) | [Download](https://fota.slv.kai.jiophone.net/BHTS/DIN1058/S002B_45/YWOLBnJWul.zip) |
 | **S002C_346** | JHS C200 v3 (Franklin) | `11.3.46` | **Android 11** | **793,653,970 bytes** (~756.9 MB) | [Download](http://fota.slv.kai.jiophone.net/BHTS/DIN1002/S002C_346/WXEZDhIFQy.zip) |
 | **S002B_346** | JHS B200 / JHS C200 v2 (Skyworth) | `11.3.46` | **Android 11** | **792,898,773 bytes** (~756.2 MB) | [Download](http://fota.slv.kai.jiophone.net/BHTS/DIN1004/S002B_346/HegAstkQIi.zip) |
 | **B002D_346** | JHS D200 v2 / JHS C200 | `11.3.46` | **Android 11** | **792,359,990 bytes** (~792.3 MB) | [Download](http://fota.slv.kai.jiophone.net/BHTS/DIN995/B002D_346/qdOdPlaXso.zip) |
@@ -51,13 +52,22 @@ The **Franklin** platform is powered by the Amlogic S905X2 SoC and unified acros
 | **JHSD200 v1** | JHS D200 v1 (Droidlogic) | `5.7.1` | **Android 9 (Pie)** | **533,312,179 bytes** (~533.3 MB) | [Download](http://fota.slv.fxd.jiophone.net/STB/Droidlogic/JHSD200/STB-JHSD200-5.7.1.zip) |
 
 > [!WARNING]
-> **`S002C_45` (`11.4.5`) Notice:** `OFdvLmgGAd.zip` is an **incremental block OTA** built on top of `S002C_346` (`11.3.46`). Its updated `/system/lib/libtr069client.so` sets `CURLOPT_CAPATH = NULL` alongside `CURLOPT_CAINFO = /etc/security/cacerts/470af086.0`, restricting TR-069 TLS verification strictly to `CN=RILROOTCA` (blocking local MITM ACS unlock on locked `11.4.5+` units).
+> **`S002C_45` / `S002B_45` (`11.4.5`) Notice:** `OFdvLmgGAd.zip` (`S002C_346` -> `11.4.5`) and `YWOLBnJWul.zip` (`S002B_346` -> `11.4.5`) are **incremental block OTAs** built on top of `11.3.46`. Their updated `/system/lib/libtr069client.so` sets `CURLOPT_CAPATH = NULL` alongside `CURLOPT_CAINFO = /etc/security/cacerts/470af086.0`, restricting TR-069 TLS verification strictly to `CN=RILROOTCA` (blocking local MITM ACS unlock on locked `11.4.5+` units).
 
-### B. ACS-Pushed System APKs (CDN)
+### B. ACS-Pushed System APKs (CDN) & How APK Updates Fit Into TR-069 System Updates
 
 | Target | Package / App Name | Version | Package Size | Direct Download URL |
 | :--- | :--- | :--- | :--- | :--- |
-| **JHSB200 (Skyworth A11)** | `com.rjl.mobileremote` (`MobileRemoteServer`) | `18.2.04` | **6,247,879 bytes** (~5.96 MB) | [Download](http://jiostb.cdn.jio.com/stbv/Skyworth-X2-Signed-A11_2026-10-08-17_45_10.apk) |
+| **JHSB200 (Skyworth A11)** | `com.rjl.mobileremote.receiver` (`MobileRemoteServer.apk` / **JioSTBMRServer**, `android.uid.system`, signed `META-INF/PLATFORM.RSA`) | `18.2.04` *(2026-10-08)* | **6,247,879 bytes** (~5.96 MB) | [Download](http://jiostb.cdn.jio.com/stbv/Skyworth-X2-Signed-A11_2026-10-08-17_45_10.apk) |
+
+#### How Standalone APK Pushes Fit Into the System Update Pipeline (`TR069.apk`)
+Verified from `TR069.apk` (`classes2.dex`) and live `<cwmp:Download>` captures on `JHSB200` (`11.4.5`):
+1. **Staged right after an OS OTA over the same CWMP `<cwmp:Download>` RPC:** On `JHSB200`, `11.3.46` first pulls the `11.4.5` incremental OS OTA (`YWOLBnJWul.zip`). Once the box reports `STB-JHSB200-11.4.5`, the ACS immediately sends a second `<cwmp:Download>` with `<FileType>1 Force Firmware Upgrade Image</FileType>` pointing to `Skyworth-X2-Signed-A11_2026-10-08-17_45_10.apk`.
+2. **`.zip` vs `.apk` dispatch inside `FileTransferManager`:** `TRDownloadManager` fetches the payload from `jiostb.cdn.jio.com` into `/data/ota_package`, then `FileTransferManager.onDownloadCallback()` branches on file extension (`StringsKt.endsWith`):
+   - **`.zip`:** Hands off to `ABSemlessUpdate` (`update_engine` for `payload.bin` A/B systems) or `MD5Utility.scheduleUpgrade` (recovery reboot/block patch) and sets `Device.JioSTB.FOTA.FOTAStatus`.
+   - **`.apk`:** Skips recovery/`update_engine` and reboot entirely; cleans prior APKs via `DownloadHelper.removeAPKFileIfAlreadyExist()`, calls `SilentInstallUtility.installAppSilently()` (`PackageInstaller.Session.commit()`, falling back to `PackageManagement.installPackage()` / `pm install -r`), and sends `7 TRANSFER COMPLETE` (`"apk install"`) back to the ACS.
+3. **Why platform signing (`android.uid.system`) is required:** Because `com.rjl.mobileremote.receiver` runs under `sharedUserId="android.uid.system"` (with `WRITE_SECURE_SETTINGS`, `REBOOT`, `RECOVERY`, `CHANGE_COMPONENT_ENABLED_STATE`, etc.), Jio builds and signs the APK with the ODM's **platform key** (`Skyworth-X2-Signed-A11` / `META-INF/PLATFORM.RSA`) so it can hot-patch a privileged `/system/priv-app` component without waiting for a full ROM build.
+4. **Dedicated TR-069 App-Management Path (`ChangeDUState`):** Newer `TR069.apk` builds also implement `SoftwareStandardOperations` (`ApkDownloader` / `ApkUpdater`) for CWMP `<cwmp:ChangeDUState>` (`Install` / `Update` / `Uninstall` -> `11 DU STATE CHANGE COMPLETE`) alongside the legacy `FileType=1` `<cwmp:Download>` hook.
 
 ---
 
@@ -101,6 +111,7 @@ Deployed across commercial hotel chains, resort suites, and enterprise JioFiber 
 | Model / Target | Variant Name | Firmware Version | Android OS | Package Size | Direct Download URL |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Bluebank (JHSD200)** | Bluebank Hotel CDN | `11.2.70-H` | **Android 11 (API 30)** | **736,383,742 bytes** (~736.38 MB) | [Download](https://jiostb.cdn.jio.com/stbv/rjio_hybrid_bluebank_a11_ota-v11.2.70-H-user-bluebank_hotel.zip) |
+| **SDMC (JHSC200)** | SDMC Hotel CDN (v11.4.3) | `11.4.3-H` | **Android 11 (API 30)** | **732,121,797 bytes** (~698.2 MB) | [Download](https://jiostb.cdn.jio.com/stbv/rjio_hybrid_sdmc_a11_ota-v11.4.3-H-user-sdmc_hotel.zip) |
 | **SDMC (JHSC200)** | SDMC Hotel CDN (v11.3.46) | `11.3.46-H` | **Android 11 (API 30)** | **766,705,328 bytes** (~766.71 MB) | [Download](https://jiostb.cdn.jio.com/stbv/rjio_hybrid_sdmc_a11_ota-v11.3.46-H-user-sdmc_hotel.zip) |
 | **SDMC (JHSC200)** | SDMC Hotel CDN (v11.2.62) | `11.2.62-H` | **Android 11 (API 30)** | **739,862,424 bytes** (~739.86 MB) | [Download](https://jiostb.cdn.jio.com/stbv/rjio_hybrid_sdmc_a11_ota-v11.2.62-H-user-sdmc_hotel.zip) |
 | **SDMC (JHSC200)** | SDMC Hotel CDN (v11.2.9) | `11.2.9-H` | **Android 11 (API 30)** | **692,866,856 bytes** (~692.87 MB) | [Download](https://jiostb.cdn.jio.com/stbv/rjio_hybrid_sdmc_a11_ota-v11.2.9-H-user-sdmc_hotel.zip) |
@@ -182,3 +193,36 @@ Deployed across commercial hotel chains, resort suites, and enterprise JioFiber 
 - **`dtbo`** (2.00 MB) — Device tree overlay
 - **`odm`** (0.91 MB) — ODM configuration
 - **`vbmeta`** (0.01 MB) & **`vbmeta_system`** (0.00 MB) — AVB 2.0 verification metadata
+
+---
+
+## 8. Third-Party, Bundled Toolkit & Sideload APKs (CDN & Repo Links)
+
+*Note: Jio Amlogic STBs run a **32-bit `armeabi-v7a`** Android userspace (even on `25.1.9` with an `aarch64` kernel), so use `armeabi-v7a` or `universal` builds on the box. Upstream release CDNs (`200 OK` verified) are listed alongside bundled [`apks/`](apks/) paths.*
+
+| App | Version / Variant | Role | Download URL / CDN |
+| :--- | :--- | :--- | :--- |
+| **Projectivy Launcher** | `4.74` (upstream) / `9.1.0` (`apks/`) | Android TV launcher | [GitHub CDN](https://github.com/spocky/miproja1/releases/download/4.74/ProjectivyLauncher-4.74-c101-xda-release.apk) / [`apks/ProjectivyLauncher.apk`](apks/ProjectivyLauncher.apk) |
+| **Monet Launcher** | `v1.1.8` (upstream) / `1.1.0` (`apks/`) | Material You Android TV launcher | [GitHub CDN](https://github.com/Klevico/Monet-Launcher/releases/download/v1.1.8/monet-launcher.apk) / [`apks/monet-launcher.apk`](apks/monet-launcher.apk) |
+| **Key Mapper** | `v4.7.2-foss` (upstream) / `4.7.0` (`apks/`) | Button & remote key remapper | [GitHub CDN](https://github.com/keymapperorg/KeyMapper/releases/download/v4.7.2/keymapper-4.7.2-foss.apk) / [`apks/KeyMapper.apk`](apks/KeyMapper.apk) |
+| **OpenShelf** | `v0.14.1` (upstream) / `0.7.0` (`apks/`) | FOSS Android TV app store (GitHub releases) | [GitHub CDN](https://github.com/wingedpanther/openshelf/releases/download/v0.14.1/OpenShelf-0.14.1.apk) / [`apks/OpenShelf-0.7.0.apk`](apks/OpenShelf-0.7.0.apk) |
+| **SmartTube ATV Bridge** | Latest (`ATV_SYTV_Bridge.apk`) | Routes YouTube intents & voice searches to SmartTube | [GitHub CDN](https://github.com/yuliskov/SmartTube/releases/download/latest/ATV_SYTV_Bridge.apk) / [`apks/stn_bridge_atv.apk`](apks/stn_bridge_atv.apk) |
+| **SmartTube** | `32.71` (`arm64-v8a`) / Stable (`armeabi-v7a`) | Ad-free YouTube client for Android TV | [arm64-v8a](https://github.com/yuliskov/SmartTube/releases/download/32.71s/SmartTube_stable_32.71_arm64-v8a.apk) / [armeabi-v7a](https://github.com/yuliskov/SmartTubeNext/releases/download/latest/smarttube_stable_armeabi-v7a.apk) |
+| **Stremio (Android TV)** | `1.10.4` (`armeabi-v7a` STB) | Media center (`v1.10.0-rc.18`, `v2.2.0-beta.5`, `v2.3.2` also referenced in history) | [Download](https://dl.strem.io/android/v1.10.4-androidTV/com.stremio.one-1.10.4-31048580-armeabi-v7a.apk) |
+| **Stremio Launch on Boot** | Companion | Auto-start Stremio at boot | [Download](https://dl.strem.io/android/StremioLaunchOnBoot.apk) |
+| **TV Bro** | `3.0.5` (`armeabi-v7a` Gecko) / `2.1.6` | Android TV browser & downloader | [v3.0.5](https://github.com/truefedex/tv-bro/releases/download/v3.0.5/tvbro-3.0.5-generic-geckoIncluded-armeabi-v7a.apk) / [v2.1.6](https://github.com/truefedex/tv-bro/releases/download/v2.1.6/tvbro-2.1.6-generic-geckoIncluded-armeabi-v7a.apk) / [`apks/TVBro.apk`](apks/TVBro.apk) |
+| **Aurora Store** | `v76` (`F-Droid`) | Open-source Play Store client | [F-Droid CDN](https://f-droid.org/repo/com.aurora.store_76.apk) / [`apks/com.aurora.store_76.apk`](apks/com.aurora.store_76.apk) |
+| **Shizuku** | `13.6.0` | Privileged ADB-API daemon (`uid=2000`) | [GitHub CDN](https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk) |
+| **Shevery** | `14.6.4` | On-device Shizuku shell | [GitHub CDN](https://github.com/HmnDev-Tech/shevery/releases/download/14.6.4/shevery-release.apk) / [`apks/shevery-release.apk`](apks/shevery-release.apk) |
+| **MicBridge** | `v1.1.0` / `v1.0.0` | Jio BLE remote voice-to-search bridge | [v1.1.0](https://github.com/Lucifer7535/micbridge/releases/download/v1.1.0/micbridge.apk) / [v1.0.0](https://github.com/Lucifer7535/micbridge/releases/download/v1.0.0/micbridge.apk) / [`apks/micbridge.apk`](apks/micbridge.apk) |
+| **NuvioTV** | `1.1.0` (`armeabi-v7a` / `universal`) | Android TV streaming app | [armeabi-v7a](https://github.com/NuvioMedia/NuvioTV/releases/download/1.1.0/app-full-armeabi-v7a-release.apk) / [universal](https://github.com/NuvioMedia/NuvioTV/releases/download/1.1.0/app-full-universal-release.apk) |
+| **CloudStream** | `4.9.1` | Media streaming app | [GitHub CDN](https://github.com/recloudstream/cloudstream/releases/download/v4.9.1/4.9.1.apk) |
+| **Aptoide TV** | `5.1.8` / latest | 10-ft TV app store | [5.1.8](http://apkins.aptoide.com/aptoide-tv-5.1.8.apk) / [latest](http://apkins.aptoide.com/aptoide-tv.apk) / [`apks/AptoideTV.apk`](apks/AptoideTV.apk) |
+| **Activity Launcher** | `2.5.0-alpha.1` (FOSS) | Launch hidden Android TV activities | [GitHub CDN](https://github.com/ActivityLauncher/ActivityLauncher/releases/download/2.5.0-alpha.1/app-oss-noads-release.apk) |
+| **Settings Shortcut** | `v1.1` | Direct Android TV Settings shortcut | [GitHub CDN](https://github.com/ptrpaws/SettingsShortcut/releases/download/v1.1/app-release.apk) |
+| **Unknown Sources Link** | `v1.0` | Opens hidden Unknown Sources toggle | [GitHub CDN](https://github.com/DeckerSU/androidtv-unknown-sources-link/releases/download/v1.0/app-v1.0-debug.apk) |
+| **Firefox (`Fenix`)** | `110.0.1` (`armeabi-v7a`) | Browser APK referenced in chat | [GitHub CDN](https://github.com/mozilla-mobile/fenix/releases/download/v110.0.1/fenix-110.0.1-armeabi-v7a.apk) |
+| **Cloudflare 1.1.1.1 WARP** | Archive mirror | DNS/WARP client APK referenced in chat | [Archive CDN](https://ia801907.us.archive.org/26/items/1.1.1.1-warp/1.1.1.1%20Warp%20%2B%20.apk) |
+| **Google Cast (`mediashell`)** | `3.72.446070` | Production Chromecast receiver update | [`apks/mediashell.apk`](apks/mediashell.apk) |
+| **TVHome** | `com.atroc.tvhome` | Leanback launcher + key mapper | [`apks/TVHome.apk`](apks/TVHome.apk) |
+| **Android / Jio Settings Shortcuts** | Custom toolkit APKs | Direct `tv.settings` / `jiostbsetting` launchers | [`apks/AndroidSettingsShortcut.apk`](apks/AndroidSettingsShortcut.apk) / [`apks/JioSettingsShortcut.apk`](apks/JioSettingsShortcut.apk) |
