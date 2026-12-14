@@ -75,3 +75,11 @@ Inspected from extracted `/system/priv-app/TR069/TR069.apk` (`classes2.dex` -> `
   - **`MODEL_JMSC200A` (`"JMSC200A"`):** Still uses `"ShahWieduu4cooja"` (unchanged).
   - Additional model keys observed in `TR069_25_1_9.apk`: `JTB810` (`ADav98YlVnBVPTBt` / `D3bhAs8CJciRv1ea`), `JMS200C` (`NarVLayUDWqHcQ6T` for `SEIRobotics`, `PTOvrMImSYjCLT2A` for `SDMC`), and `JSTQ820` (`K8f3Lm9Q2Zx7R5tP`).
 - `SetParamData.parseInt` still honors TR-069 `SetParameterValues` on `Device.JioSTB.USB.USBDebugging` and `Device.JioSTB.USB.DebugValidityDate` to set `adb_enabled`.
+
+### Sibling `25.1.9` MSTB (`ohm`) Packages & Wire-Exact ACS Check
+- **Other `25.1.9` vendor lines returned from `19.1.10` / `21.1.14` Inform probes (`DIN1009`, Oct 5 2026):**
+  - **`JMSB200A` (`Manufacturer=Skyworth`, `SA002_19`):** `http://fota.slv.kai.jiophone.net/BHTS/DIN1009/SA002_19/loOOGaJIPm.zip` — `792,517,294` bytes (~755.8 MB), `post-build=Skyworth/JMSB200A/ohm:11/25.1.9/1:user/release-keys`, `pre-device=ohm`, `ota-type=AB`, `post-security-patch-level=2024-02-05`, `payload.bin=792,512,816` bytes, `FILE_HASH=YTOTxhoPNF277qRe12I0VfbI+KDrJzPr887t80z4yQg=`, `METADATA_SIZE=54255`, `Last-Modified: Mon, 05 Oct 2026 11:56:23 GMT`.
+  - **`JMSD200A` (`Manufacturer=Bluebank`, `BA002_19`):** `http://fota.slv.kai.jiophone.net/BHTS/DIN1009/BA002_19/BXeTAfNMQf.zip` — `810,722,732` bytes (~773.2 MB), `post-build=BlueBank/JMSD200A/ohm:11/25.1.9/1:user/release-keys`, `pre-device=ohm`, `ota-type=AB`, `post-security-patch-level=2024-06-05`, `payload.bin=810,718,338` bytes, `FILE_HASH=CUsplf4VkwlacHVYGL4RSHfWZj/8xjPXt1Oth0CNs1M=`, `METADATA_SIZE=56253`, `Last-Modified: Mon, 05 Oct 2026 12:09:41 GMT`.
+- **Wire-exact `25.1.9` Inform check (`11-param`, `no-SNI` ClientHello to `49.40.134.113:8443`, `Dalvik/2.1.0`, `ProvisioningCode=30`):**
+  - Probed passively across `JMSC200A` (`RNOSBFJNX281997` and `RFLSBCMAJ590116`), `JMSB200A` (`Skyworth`), and `JMSD200A` (`Bluebank`) with events `1 BOOT`, `2 PERIODIC`, and `1 BOOT` + `4 VALUE CHANGE`.
+  - All returned `SPV`/`GPV`/`SPA`/`GPA` -> `HTTP 204` (`1 BOOT`) or immediate `HTTP 204` (`2 PERIODIC` / `4 VALUE CHANGE`), confirming no newer full or incremental OTA above `25.1.9` is currently provisioned on `acs.oss.jio.com`.
