@@ -145,3 +145,17 @@ A separate subagent pass this session, re-extracting `JioSettings.apk` fresh fro
 
 ### Why the Android unlock app doesn't need to fix this itself
 `DevicePolicyManager.clearUserRestriction()` can only be called by the registered Device Owner admin component (`TR069.apk`'s `TRDeviceAdminReceiver`), not by an unprivileged/Shizuku-privileged app. The unlock app (`JioADBUnlocker`) has no API path to clear `no_install_unknown_sources` directly — the fix has to go through TR-069 (mock-ACS pushing the parameter above), letting `TR069.apk`'s own existing code call `clearUserRestriction` on its own authority. This also confirms Section 1's note that `adb install` bypasses this restriction entirely regardless of its state, since it's not gated through `REQUEST_INSTALL_PACKAGES`/`PackageManagerService.canRequestPackageInstallsInternal()`.
+
+---
+
+## 5. Complementary Per-App Install Permission (`post_adb_setup.py`)
+
+Section 4's fix clears the **system-wide** `no_install_unknown_sources` `UserManager` restriction via TR-069/mock-ACS. Separately, `post_adb_setup.py` (the post-unlock "1-click setup" script, also shipped in the hardened cross-platform GUI toolkit) already grants the **per-app** `REQUEST_INSTALL_PACKAGES` appop to each installer-capable app it sets up (Aptoide TV, TV Bro, etc.) via:
+
+```
+adb shell appops set <package> REQUEST_INSTALL_PACKAGES allow
+```
+
+This is the Android `PackageManagerService.canRequestPackageInstallsInternal()` check that gates whether a *specific app* (not `adb`/`pm install`, which bypass this entirely) can act as an installer — distinct from, and complementary to, the system-level restriction Section 4 clears. Both pieces were already in place; no additional fix was needed here.
+
+This same `mock_acs.py` fix and `post_adb_setup.py` logic also ship in the private companion repo, [`jiostb-private`](https://github.com/krishnasen2401/jiostb-private), which packages the full toolkit (plus extra material: firmware catalog, OTA analysis, an isolated hotspot-toolkit, and the untouched original-release lab) into a hardened, obfuscated, single-file cross-platform GUI build (Windows/Linux/macOS via Nuitka).
