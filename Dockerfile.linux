@@ -1,0 +1,44 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip python3-venv python3-tk python3-dev \
+    gcc g++ patchelf ccache binutils ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+RUN python3 -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir --upgrade pip nuitka ordered-set zstandard pycryptodome requests urllib3
+
+COPY src/ /build/src/
+COPY staged_tools/ /build/staged_tools/
+WORKDIR /build/src
+
+RUN /opt/venv/bin/python -m nuitka \
+    --onefile \
+    --onefile-no-compression \
+    --lto=yes \
+    --assume-yes-for-downloads \
+    --enable-plugin=tk-inter \
+    --python-flag=no_docstrings \
+    --python-flag=no_asserts \
+    --include-module=mock_acs \
+    --include-module=captive_lab \
+    --include-module=captive_wifi_lab \
+    --include-module=fota_captive_lab \
+    --include-module=fota_monitor_acs \
+    --include-module=dump_credentials \
+    --include-module=post_adb_setup \
+    --include-module=query_acs_direct \
+    --include-module=doctor_lab \
+    --include-module=proxy_server \
+    --include-module=parse_pcap \
+    --include-module=cert_vault \
+    --include-module=network_manager \
+    --include-module=runtime_paths \
+    --include-module=secret_store \
+    --include-raw-dir=/build/staged_tools/linux/platform-tools=platform-tools \
+    --output-dir=/build/out \
+    --output-filename=JioSTB-Toolkit \
+    jiostb_suite.py && \
+    strip --strip-unneeded /build/out/JioSTB-Toolkit || true

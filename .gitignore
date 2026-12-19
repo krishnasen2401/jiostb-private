@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Build artifacts (regenerate via Nuitka / ci/build-release-binaries.yml or Dockerfile.linux)
+build_win/
+build_linux/
+dist/
+
+# Downloaded/staged third-party tools (regenerate via the official dl.google.com platform-tools zips)
+downloads/
+staged_tools/
+
+# Runtime-generated state
+src/logs/
+src/captures/
+*.log
+unlocked_devices.json

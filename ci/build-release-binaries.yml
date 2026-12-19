@@ -1,0 +1,85 @@
+name: Build Hardened Cross-Platform Binaries (Win / Linux / macOS)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            tag: windows-x64
+            pt_zip: platform-tools-latest-windows.zip
+            out_bin: JioSTB-Toolkit.exe
+            extra_flags: "--msvc=latest --windows-console-mode=attach --windows-uac-admin"
+          - os: ubuntu-latest
+            tag: linux-x64
+            pt_zip: platform-tools-latest-linux.zip
+            out_bin: JioSTB-Toolkit
+            extra_flags: ""
+          - os: macos-latest
+            tag: macos-universal
+            pt_zip: platform-tools-latest-darwin.zip
+            out_bin: JioSTB-Toolkit
+            extra_flags: "--macos-create-app-bundle"
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux system deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk tk-dev patchelf ccache
+
+      - name: Install build deps
+        run: python -m pip install --upgrade pip nuitka ordered-set zstandard pycryptodome requests urllib3
+
+      - name: Download official Google platform-tools
+        shell: bash
+        run: |
+          mkdir -p pt release_pkg
+          curl -fsSL "https://dl.google.com/android/repository/${{ matrix.pt_zip }}" -o pt.zip
+          unzip -q pt.zip -d pt
+
+      - name: Compile native hardened binary via Nuitka
+        shell: bash
+        run: |
+          cd src
+          python -m nuitka \
+            --onefile \
+            --lto=yes \
+            --assume-yes-for-downloads \
+            --enable-plugin=tk-inter \
+            --python-flag=no_docstrings \
+            --python-flag=no_asserts \
+            ${{ matrix.extra_flags }} \
+            --include-module=mock_acs \
+            --include-module=captive_lab \
+            --include-module=captive_wifi_lab \
+            --include-module=fota_captive_lab \
+            --include-module=fota_monitor_acs \
+            --include-module=dump_credentials \
+            --include-module=post_adb_setup \
+            --include-module=query_acs_direct \
+            --include-module=doctor_lab \
+            --include-module=proxy_server \
+            --include-module=parse_pcap \
+            --include-module=cert_vault \
+            --include-module=network_manager \
+            --include-module=runtime_paths \
+            --include-module=secret_store \
+            --include-raw-dir=../pt/platform-tools=platform-tools \
+            --output-dir=../release_pkg \
+            --output-filename="${{ matrix.out_bin }}" \
+            jiostb_suite.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JioSTB-Toolkit-${{ matrix.tag }}
+          path: release_pkg/
