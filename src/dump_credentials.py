@@ -28,9 +28,10 @@ def get_adb_binary():
 
 ADB_BIN = get_adb_binary()
 
-def run_adb(cmd):
+def run_adb(cmd, target_serial=None):
     try:
-        res = subprocess.run([ADB_BIN, "shell", cmd], capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL)
+        base = [ADB_BIN, "-s", target_serial] if target_serial else [ADB_BIN]
+        res = subprocess.run(base + ["shell", cmd], capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL)
         return res.stdout.strip()
     except Exception as e:
         return ""
@@ -65,20 +66,21 @@ def derive_cpe_password(acsdata, secret_key):
     sha_hash = hashlib.sha256(combined).digest()
     return base64.b64encode(sha_hash[:16]).decode("utf-8").strip()
 
-def extract_credentials_to_file(silent=False):
+def extract_credentials_to_file(silent=False, target_serial=None):
     global ADB_BIN
     ADB_BIN = get_adb_binary()
     devs = subprocess.run([ADB_BIN, "devices"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
     if "device\n" not in devs and "\tdevice" not in devs:
         return None
-    serial = run_adb("getprop ro.serialno")
+    serial = run_adb("getprop ro.serialno", target_serial=target_serial)
     if not serial:
-        serial = subprocess.run([ADB_BIN, "get-serialno"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
-    model = run_adb("getprop ro.product.model")
-    device = run_adb("getprop ro.product.device")
-    manufacturer = run_adb("getprop ro.product.manufacturer")
-    sw_version = run_adb("getprop ro.build.display.id")
-    acsdata = run_adb("getprop ro.acsdata") or default_acsdata()
+        base = [ADB_BIN, "-s", target_serial] if target_serial else [ADB_BIN]
+        serial = subprocess.run(base + ["get-serialno"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+    model = run_adb("getprop ro.product.model", target_serial=target_serial)
+    device = run_adb("getprop ro.product.device", target_serial=target_serial)
+    manufacturer = run_adb("getprop ro.product.manufacturer", target_serial=target_serial)
+    sw_version = run_adb("getprop ro.build.display.id", target_serial=target_serial)
+    acsdata = run_adb("getprop ro.acsdata", target_serial=target_serial) or default_acsdata()
     vendor = detect_vendor(model, device, manufacturer)
     secret_key = resolve_secret_key(model, vendor)
     cpe_password = derive_cpe_password(acsdata, secret_key)

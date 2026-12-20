@@ -66,7 +66,7 @@ def list_adapters() -> List[Dict[str, str]]:
         ps = r"""
 $ErrorActionPreference='SilentlyContinue'
 $list = Get-NetAdapter | Where-Object {
-    $_.InterfaceDescription -notmatch 'Loopback|Hyper-V|VirtualBox|VMware|WSL|Bluetooth|Tunnel|Teredo|ISATAP'
+    $_.InterfaceDescription -notmatch 'Loopback|Hyper-V|VirtualBox|VMware|WSL|Bluetooth|Tunnel|Teredo|ISATAP|Wi-Fi Direct'
 } | ForEach-Object {
     $ips = (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress) -join ', '
     $dhcp = (Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4 | Select-Object -First 1 -ExpandProperty Dhcp)
@@ -210,6 +210,58 @@ Write-Output "[+] Configured {safe_name} -> {lab_ip}/24 + aliases ({', '.join(LA
     return False, "Unsupported OS"
 
 
+def scan_adb_lan(port: int = 5555, timeout: float = 0.35) -> List[str]:
+    """Probe active local /24 IPv4 LAN subnets for hosts listening on ADB TCP port 5555."""
+    import ipaddress
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+
+    prefixes = []
+    for ad in list_adapters():
+        for raw_ip in (ad.get("ips") or "").split(","):
+            ip = raw_ip.strip()
+            if not ip or ip.startswith(("127.", "169.254.")):
+                continue
+            try:
+                net = ipaddress.ip_network(f"{ip}/24", strict=False)
+                if net not in prefixes:
+                    prefixes.append((net, ip))
+            except ValueError:
+                pass
+
+    targets: List[str] = []
+    for net, local_ip in prefixes[:3]:
+        for host in net.hosts():
+            hs = str(host)
+            if hs != local_ip:
+                targets.append(hs)
+    for extra in ("192.168.50.2", "192.168.137.2"):
+        if extra not in targets:
+            targets.append(extra)
+
+    found: List[str] = []
+    if not targets:
+        return found
+
+    def _probe(ip: str) -> str | None:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            if s.connect_ex((ip, port)) == 0:
+                return f"{ip}:{port}"
+        except OSError:
+            pass
+        finally:
+            s.close()
+        return None
+
+    with ThreadPoolExecutor(max_workers=64) as ex:
+        for res in ex.map(_probe, targets):
+            if res:
+                found.append(res)
+    return found
+
+
 def start_windows_hotspot(ssid: str = "JioSTB-Setup", passphrase: str = "password123") -> Tuple[bool, str]:
     """Start Windows Mobile Hotspot / HostedNetwork fallback and attach 192.168.137.1 aliases."""
     if not IS_WIN:
@@ -306,7 +358,7 @@ if ($explicitNames.Count -gt 0) {{
 }}
 if ($targets.Count -eq 0) {{
     $targets = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {{
-        $_.InterfaceDescription -notmatch 'Loopback|Hyper-V|VirtualBox|VMware|WSL|Bluetooth|Tunnel|Teredo|ISATAP'
+        $_.InterfaceDescription -notmatch 'Loopback|Hyper-V|VirtualBox|VMware|WSL|Bluetooth|Tunnel|Teredo|ISATAP|Wi-Fi Direct'
     }})
 }}
 foreach ($ad in $targets) {{
@@ -355,3 +407,55 @@ Write-Output "[+] Adapters, firewall rules, portproxy, and w32time restored."
         return True, "\n".join(msgs)
 
     return False, "Unsupported OS"
+
+
+def scan_adb_lan(port: int = 5555, timeout: float = 0.35) -> List[str]:
+    """Probe active local /24 IPv4 LAN subnets for hosts listening on ADB TCP port 5555."""
+    import ipaddress
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+
+    prefixes = []
+    for ad in list_adapters():
+        for raw_ip in (ad.get("ips") or "").split(","):
+            ip = raw_ip.strip()
+            if not ip or ip.startswith(("127.", "169.254.")):
+                continue
+            try:
+                net = ipaddress.ip_network(f"{ip}/24", strict=False)
+                if net not in prefixes:
+                    prefixes.append((net, ip))
+            except ValueError:
+                pass
+
+    targets: List[str] = []
+    for net, local_ip in prefixes[:3]:
+        for host in net.hosts():
+            hs = str(host)
+            if hs != local_ip:
+                targets.append(hs)
+    for extra in ("192.168.50.2", "192.168.137.2"):
+        if extra not in targets:
+            targets.append(extra)
+
+    found: List[str] = []
+    if not targets:
+        return found
+
+    def _probe(ip: str) -> str | None:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            if s.connect_ex((ip, port)) == 0:
+                return f"{ip}:{port}"
+        except OSError:
+            pass
+        finally:
+            s.close()
+        return None
+
+    with ThreadPoolExecutor(max_workers=64) as ex:
+        for res in ex.map(_probe, targets):
+            if res:
+                found.append(res)
+    return found

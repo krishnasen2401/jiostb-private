@@ -47,10 +47,13 @@ def _forge_netcheck():
     except Exception:
         return _PRECOMPUTED_NETCHECK
 
-BASE = Path(__file__).resolve().parent
+from runtime_paths import APP_DIR, LOGS_DIR, ensure_runtime_dirs
+
+ensure_runtime_dirs()
+BASE = APP_DIR
 PID_FILE = BASE / "fota-lab.pid"
-DNS_LOG = BASE / "fota_dns_queries.log"
-PORTAL_LOG = BASE / "fota_http_portal.log"
+DNS_LOG = LOGS_DIR / "fota_dns_queries.log"
+PORTAL_LOG = LOGS_DIR / "fota_http_portal.log"
 
 # Default configuration (Ethernet mode)
 SERVICE_ADDRESS = "192.168.50.1"

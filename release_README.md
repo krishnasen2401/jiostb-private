@@ -38,6 +38,7 @@ JioSTB-Toolkit.exe --cli reset-adapters
 JioSTB-Toolkit.exe --cli extract-creds
 JioSTB-Toolkit.exe --cli mock-acs
 JioSTB-Toolkit.exe --cli parse-pcap <capture.pcapng>
+JioSTB-Toolkit.exe --cli post-adb [menu|scan|debloat|full|fakegms|voice-repair|...]
 ```
 
 ## Permissions, Firewall & First-Run Behavior
@@ -66,17 +67,19 @@ The binary is **unsigned**. If **Smart App Control** (Windows Security → App &
 | **Connect ADB / ADB Devices** | `adb connect <STB_IP>:5555`, list devices |
 | **Extract device_credentials.json** | Pull serial + `ro.acsdata`, derive CPE password, save beside exe |
 | **Safe Debloat + Freeze OTAs** | Debloat + freeze OTA updaters + NTP repair, **then automatically extracts `device_credentials.json`** (logs the saved path, or why it failed) |
-| **1-Click Full Setup** | The original "Full 1-Click": debloat → install bundled APKs → Projectivy launcher + hotkeys → system tweaks/dark mode → credentials |
+| **1-Click Full Setup** | Debloat → install bundled `apks\` → optional FakeGMS (microG) → selected launcher + hotkeys → system tweaks/dark mode → credentials |
 | **Install APK... / Install All apks/** | Sideload a single APK, or everything in the `apks\` folder |
+| **Install FakeGMS (microG)** | Downloads latest `microg/GmsCore` (`com.google.android.gms`, plus optional `FakeStore`) into `apks\` if missing and installs via ADB |
 | **Private DNS (DoT)** | Editable: presets (AdGuard/ControlD/Mullvad/Quad9/Cloudflare/Google) **or type any custom DoT hostname**, or `OFF`; **Show Current** reads the device state |
 | **Grant All Pkgs / Grant Sel. Pkg** | Pre-grant install/storage/overlay/secure-settings permissions (all required apps, or the package typed in the Pkg field) |
-| **Launcher dropdown + Apply Launcher** | Projectivy / Monet / TV Home / keep current — auto-installs the APK from `apks\` when missing, deactivates stock launchers + Jio watchdogs, maps remote hotkeys |
-| **App Control: Scan** | Status table of TR-069/JioStore/Voice/OTA/launcher packages + full list of disabled/uninstalled packages |
+| **Launcher dropdown + Apply Launcher** | Projectivy / Monet / TV Home / keep current — auto-installs the APK from `apks\` when missing, deactivates stock launchers + Jio watchdogs, maps remote hotkeys, applies system tweaks |
+| **App Control: Scan** | Status table of TR-069/JioStore/Voice/FakeGMS/OTA/launcher packages + full list of disabled/uninstalled packages |
 | **Restore Sel. Pkg / Restore ALL Frozen** | Re-enable a frozen/uninstalled package (typed in the Pkg field), or full unfreeze |
-| **JioStore On / JioStore Freeze** | Enable or freeze `com.jio.store` (for Zee5/SonyLIV/Hotstar OTT token refresh workflows) |
+| **JioStore On / Freeze / Guided** | Enable, freeze, or launch JioStore on TV (`am start`) and re-freeze right after installing Zee5/SonyLIV/Hotstar |
+| **Voice Diag / Repair / MicBridge** | Diagnose Voice Assistant & CleanYourTV key intercept, repair voice settings, or install/enable `micbridge.apk` |
 | **Revert Stock Jio** | Restore stock Jio launcher & services |
 
-> **Launcher APKs:** put the original toolkit's `apks\` folder (ProjectivyLauncher.apk, monet-launcher.apk, TVHome.apk, KeyMapper.apk, etc.) **next to the exe**. They are not embedded (too large). Without them, launcher setup reports what's missing and keeps the current launcher.
+> **Bundled APKs:** `dist\windows-x64\apks\` includes the utility/launcher APKs (and `build_windows.ps1 -EmbedApks` embeds them inside the single-file `.exe` if desired). Downloaded FakeGMS (`com.google.android.gms-*.apk`) is cached in `apks\` next to the executable.
 
 ### What gets written where (always next to the exe)
 

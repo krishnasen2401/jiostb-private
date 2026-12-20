@@ -116,6 +116,7 @@ from runtime_paths import (
     LOGS_DIR,
     ensure_runtime_dirs,
     find_adb_binary,
+    find_apks_dir,
 )
 from secret_store import (
     acs_host_port,
@@ -190,6 +191,9 @@ def run_cli(args: argparse.Namespace) -> int:
         sys.argv = ["parse_pcap.py", args.extra[0], out_txt]
         parse_pcap.main()
         return 0
+    if cmd == "post-adb":
+        import post_adb_setup
+        return post_adb_setup.run_cli_action(args.extra or [])
     print(f"Unknown CLI subcommand: {cmd}")
     return 1
 
@@ -386,15 +390,31 @@ def launch_gui() -> None:
             r1.pack(fill="x", pady=4)
             tk.Label(r1, text="STB IP:", bg=PANEL, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left")
             self.var_stb_ip = tk.StringVar(value="192.168.50.2")
-            tk.Entry(r1, textvariable=self.var_stb_ip, bg=INPUT_BG, fg=FG, insertbackground=FG, relief="flat", width=18).pack(side="left", padx=6)
-            self._make_btn(r1, "Connect ADB (5555)", self._adb_connect).pack(side="left", padx=4)
-            self._make_btn(r1, "ADB Devices", self._adb_devices, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
-            self._make_btn(r1, "Extract device_credentials.json", self._adb_extract_creds, bg=WARN).pack(side="left", padx=8)
+            tk.Entry(r1, textvariable=self.var_stb_ip, bg=INPUT_BG, fg=FG, insertbackground=FG, relief="flat", width=16).pack(side="left", padx=6)
+            self._make_btn(r1, "Connect ADB (5555)", self._adb_connect).pack(side="left", padx=3)
+            self._make_btn(r1, "Scan LAN (5555)", self._adb_lan_scan, bg=INPUT_BG, fg=FG).pack(side="left", padx=3)
+            self._make_btn(r1, "ADB Devices", self._adb_devices, bg=INPUT_BG, fg=FG).pack(side="left", padx=3)
+            tk.Label(r1, text="Target:", bg=PANEL, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(8, 3))
+            self.var_adb_target = tk.StringVar(value="(auto)")
+            self.cmb_adb_target = ttk.Combobox(r1, textvariable=self.var_adb_target, values=["(auto)"], width=20)
+            self.cmb_adb_target.pack(side="left", padx=3)
+            self._make_btn(r1, "Extract device_credentials.json", self._adb_extract_creds, bg=WARN).pack(side="left", padx=6)
 
             r2 = tk.Frame(top, bg=PANEL)
             r2.pack(fill="x", pady=6)
             self._make_btn(r2, "Safe Debloat + Freeze OTAs", self._adb_debloat).pack(side="left", padx=(0, 6))
             self._make_btn(r2, "1-Click Full Setup", self._adb_full_setup).pack(side="left", padx=(0, 6))
+            self.var_with_fakegms = tk.BooleanVar(value=True)
+            tk.Checkbutton(
+                r2,
+                text="+ FakeGMS",
+                variable=self.var_with_fakegms,
+                bg=PANEL,
+                fg=FG,
+                selectcolor=INPUT_BG,
+                activebackground=PANEL,
+                activeforeground=FG,
+            ).pack(side="left", padx=(0, 6))
             self._make_btn(r2, "Install APK...", self._adb_install_apk, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
             self._make_btn(r2, "Install All apks/", self._adb_install_bundle, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
             self._make_btn(r2, "Revert Stock Jio", self._adb_revert_stock, bg=DANGER, fg="#ffffff").pack(side="left", padx=8)
@@ -441,8 +461,27 @@ def launch_gui() -> None:
             self._make_btn(r5, "App Control: Scan", self._adb_app_scan, bg=INPUT_BG, fg=FG).pack(side="left", padx=(0, 6))
             self._make_btn(r5, "Restore Sel. Pkg", self._adb_restore_sel, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
             self._make_btn(r5, "Restore ALL Frozen", self._adb_restore_all, bg=DANGER, fg="#ffffff").pack(side="left", padx=4)
-            self._make_btn(r5, "JioStore On", self._adb_jiostore_on, bg=INPUT_BG, fg=FG).pack(side="left", padx=(16, 4))
+            self._make_btn(r5, "JioStore On", self._adb_jiostore_on, bg=INPUT_BG, fg=FG).pack(side="left", padx=(12, 4))
             self._make_btn(r5, "JioStore Freeze", self._adb_jiostore_off, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
+            self._make_btn(r5, "JioStore Guided (Open->Freeze)", self._adb_jiostore_guided, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
+
+            r6 = tk.Frame(top, bg=PANEL)
+            r6.pack(fill="x", pady=4)
+            self._make_btn(r6, "Install FakeGMS (microG)", self._adb_install_fakegms).pack(side="left", padx=(0, 6))
+            self.var_with_fakestore = tk.BooleanVar(value=False)
+            tk.Checkbutton(
+                r6,
+                text="+ FakeStore",
+                variable=self.var_with_fakestore,
+                bg=PANEL,
+                fg=FG,
+                selectcolor=INPUT_BG,
+                activebackground=PANEL,
+                activeforeground=FG,
+            ).pack(side="left", padx=(0, 10))
+            self._make_btn(r6, "Voice Diag", self._adb_voice_diag, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
+            self._make_btn(r6, "Voice Repair", self._adb_voice_repair, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
+            self._make_btn(r6, "Install MicBridge", self._adb_install_micbridge, bg=INPUT_BG, fg=FG).pack(side="left", padx=4)
 
             self.txt_adb = scrolledtext.ScrolledText(
                 self.tab_adb, bg="#0b0f13", fg="#d7e6f5", insertbackground=FG, font=("Consolas", 9), relief="flat"
@@ -555,12 +594,19 @@ def launch_gui() -> None:
                 up = [a["name"] for a in adapters if a["status"].lower() in ("up", "enabled")]
                 self.cmb_adapter.set(up[0] if up else names[0])
             self.txt_net.delete("1.0", "end")
-            self._append(self.txt_net, f"Detected Network Adapters ({len(adapters)}):")
+            self._append(self.txt_net, f"Detected Physical/LAN/Wi-Fi Adapters ({len(adapters)}):")
             for a in adapters:
                 self._append(
                     self.txt_net,
                     f"  - {a['name']} | {a['desc']} | status={a['status']} | dhcp={a['dhcp']} | IPs=[{a['ips']}]",
                 )
+            self._append(self.txt_net, f"\nADB Binary: {find_adb_binary()}")
+            try:
+                import post_adb_setup
+                devs = post_adb_setup.get_connected_devices()
+                self._append(self.txt_net, f"ADB Devices ({len(devs)}): {devs if devs else 'none connected'}")
+            except Exception as ex:
+                self._append(self.txt_net, f"ADB Devices check error: {ex}")
 
         def _reset_adapters_async(self):
             def _work():
@@ -638,59 +684,95 @@ def launch_gui() -> None:
                 self.lbl_lab_state.config(text="STOPPED", fg=MUTED)
 
         # ---- Tab 2 ADB helpers ----
+        def _active_adb_target(self):
+            t = self.var_adb_target.get().strip() if hasattr(self, "var_adb_target") else ""
+            return t if t and t != "(auto)" else None
+
+        def _sync_adb_target_list(self, devs):
+            vals = ["(auto)"] + [ser for ser, _ in devs]
+            self.cmb_adb_target["values"] = vals
+            cur = self.var_adb_target.get().strip()
+            if cur not in vals:
+                self.var_adb_target.set(devs[0][0] if len(devs) == 1 else "(auto)")
+
         def _adb_exec(self, args_list):
             adb = find_adb_binary()
-            res = subprocess.run([adb] + args_list, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+            global_cmds = {"devices", "connect", "disconnect", "version", "start-server", "kill-server", "help"}
+            t = self._active_adb_target()
+            cmd = [adb, "-s", t] + args_list if (t and args_list and args_list[0] not in global_cmds and args_list[0] != "-s") else [adb] + args_list
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
             return res.returncode, (res.stdout + "\n" + res.stderr).strip()
 
         def _adb_connect(self):
             ip = self.var_stb_ip.get().strip()
-            threading.Thread(
-                target=lambda: self.after(0, lambda: self._append(self.txt_adb, f"[adb connect {ip}:5555]\n" + self._adb_exec(["connect", f"{ip}:5555"])[1])),
-                daemon=True,
-            ).start()
+            target = ip if ":" in ip else f"{ip}:5555"
+            def _work():
+                import post_adb_setup
+                rc, out = self._adb_exec(["connect", target])
+                devs = post_adb_setup.get_connected_devices()
+                def _ui():
+                    self._append(self.txt_adb, f"[adb connect {target}]\n{out}")
+                    self._sync_adb_target_list(devs)
+                    if any(s == target for s, _ in devs):
+                        self.var_adb_target.set(target)
+                self.after(0, _ui)
+            threading.Thread(target=_work, daemon=True).start()
+
+        def _adb_lan_scan(self):
+            def _work():
+                import post_adb_setup
+                hits = nm.scan_adb_lan(port=5555, timeout=0.35)
+                if hits:
+                    first_ip = hits[0].split(":", 1)[0]
+                    rc, out = self._adb_exec(["connect", hits[0]])
+                    devs = post_adb_setup.get_connected_devices()
+                    def _ui():
+                        self.var_stb_ip.set(first_ip)
+                        self._sync_adb_target_list(devs)
+                        self.var_adb_target.set(hits[0])
+                        self._append(self.txt_adb, f"[LAN Scan :5555] Found {hits}\n[adb connect {hits[0]}] {out}")
+                    self.after(0, _ui)
+                else:
+                    self.after(0, lambda: self._append(self.txt_adb, "[LAN Scan :5555] No open ADB :5555 hosts found on local LAN/USB-LAN."))
+            threading.Thread(target=_work, daemon=True).start()
 
         def _adb_devices(self):
-            threading.Thread(
-                target=lambda: self.after(0, lambda: self._append(self.txt_adb, "[adb devices]\n" + self._adb_exec(["devices", "-l"])[1])),
-                daemon=True,
-            ).start()
+            def _work():
+                import post_adb_setup
+                _, out = self._adb_exec(["devices", "-l"])
+                devs = post_adb_setup.get_connected_devices()
+                def _ui():
+                    self._sync_adb_target_list(devs)
+                    self._append(self.txt_adb, "[adb devices (USB + LAN)]\n" + out)
+                self.after(0, _ui)
+            threading.Thread(target=_work, daemon=True).start()
 
         def _adb_extract_creds(self):
             def _work():
                 import dump_credentials
-                creds = dump_credentials.extract_credentials_to_file(silent=True)
+                creds = dump_credentials.extract_credentials_to_file(silent=True, target_serial=self._active_adb_target())
                 if creds:
                     msg = f"[+] Saved device_credentials.json -> {CREDS_PATH}\n" + json.dumps(creds, indent=2)
                     self.after(0, lambda: self._append(self.txt_adb, msg))
                     self.after(0, lambda: self._load_creds_to_form(True))
                 else:
-                    self.after(0, lambda: self._append(self.txt_adb, "[-] No ADB device detected. Connect ADB first."))
+                    self.after(0, lambda: self._append(self.txt_adb, "[-] No ADB device detected. Connect USB or LAN ADB first."))
             threading.Thread(target=_work, daemon=True).start()
 
         def _adb_debloat(self):
-            def _work():
-                try:
-                    import post_adb_setup, dump_credentials
-                    if not post_adb_setup.check_connection():
-                        self._adb_exec(["connect", f"{self.var_stb_ip.get().strip()}:5555"])
-                    if not post_adb_setup.check_connection():
-                        self.after(0, lambda: self._append(self.txt_adb, "[-] ADB device not connected."))
-                        return
-                    info = post_adb_setup.detect_device_info()
-                    post_adb_setup.step_debloat()
-                    post_adb_setup.step_configure_ntp()
-                    # Automatic credential extraction always follows a safe debloat
-                    creds = dump_credentials.extract_credentials_to_file(silent=True)
-                    self.after(0, lambda: self._append(self.txt_adb, f"[+] Safe Debloat & OTA Freeze complete on {info.get('model')} ({info.get('serial')})."))
-                    if creds:
-                        self.after(0, lambda: self._append(self.txt_adb, f"[+] device_credentials.json saved -> {CREDS_PATH}"))
-                        self.after(0, lambda: self._load_creds_to_form(True))
-                    else:
-                        self.after(0, lambda: self._append(self.txt_adb, "[-] device_credentials.json NOT extracted (no ADB device visible). Reconnect ADB and retry."))
-                except Exception as e:
-                    self.after(0, lambda: self._append(self.txt_adb, f"[!] Safe Debloat error: {e}"))
-            threading.Thread(target=_work, daemon=True).start()
+            def _work(m):
+                import dump_credentials
+                info = m.detect_device_info()
+                m.step_debloat()
+                m.step_configure_ntp()
+                creds = dump_credentials.extract_credentials_to_file(silent=True, target_serial=m.TARGET_ADB_SERIAL)
+                print(f"\n[+] Safe Debloat & OTA Freeze complete on {info.get('model')} ({info.get('serial')}).")
+                if creds:
+                    print(f"[+] device_credentials.json saved -> {CREDS_PATH}")
+                else:
+                    print("[-] device_credentials.json NOT extracted (no ADB device visible). Reconnect ADB and retry.")
+
+            self._run_post_adb(_work, "Safe Debloat + Freeze OTAs", on_done=lambda: self._load_creds_to_form(True))
 
         def _adb_install_apk(self):
             path = filedialog.askopenfilename(title="Select APK", filetypes=[("Android APK", "*.apk")])
@@ -712,7 +794,7 @@ def launch_gui() -> None:
                         post_adb_setup.step_install_apks()
                 finally:
                     sys.stdin = old_stdin
-                out = buf.getvalue() or f"[+] Finished installing APKs from {APKS_DIR}"
+                out = buf.getvalue() or f"[+] Finished installing APKs from {find_apks_dir()}"
                 self.after(0, lambda: self._append(self.txt_adb, out))
             threading.Thread(target=_work, daemon=True).start()
 
@@ -730,14 +812,10 @@ def launch_gui() -> None:
             )
 
         def _adb_show_dot(self):
-            def _work():
-                import post_adb_setup
-                try:
-                    mode, spec = post_adb_setup.get_private_dns_status()
-                    self.after(0, lambda: self._append(self.txt_adb, f"[i] Current Private DNS -> mode={mode} specifier={spec}"))
-                except Exception as e:
-                    self.after(0, lambda: self._append(self.txt_adb, f"[!] Error reading Private DNS: {e}"))
-            threading.Thread(target=_work, daemon=True).start()
+            self._run_post_adb(
+                lambda m: print(f"[i] Current Private DNS -> mode={m.get_private_dns_status()[0]} specifier={m.get_private_dns_status()[1]}"),
+                "Private DNS Status",
+            )
 
         def _adb_pkg_toggle(self, enable: bool):
             pkg = self.var_pkg_name.get().strip()
@@ -751,10 +829,13 @@ def launch_gui() -> None:
             """Run a post_adb_setup callable in a worker thread, mirroring its prints into the log."""
             def _thread():
                 import io, contextlib, post_adb_setup
+                post_adb_setup.set_adb_target(self._active_adb_target())
                 if not post_adb_setup.check_connection():
-                    self._adb_exec(["connect", f"{self.var_stb_ip.get().strip()}:5555"])
+                    ip = self.var_stb_ip.get().strip()
+                    if ip:
+                        self._adb_exec(["connect", ip if ":" in ip else f"{ip}:5555"])
                 if not post_adb_setup.check_connection():
-                    self.after(0, lambda: self._append(self.txt_adb, f"[-] {label}: ADB device not connected."))
+                    self.after(0, lambda: self._append(self.txt_adb, f"[-] {label}: ADB device not connected (plug USB or connect LAN/Ethernet IP:5555)."))
                     return
                 buf = io.StringIO()
                 try:
@@ -778,9 +859,13 @@ def launch_gui() -> None:
                 return
             self._run_post_adb(lambda m: m.grant_required_permissions(extra_pkgs=[pkg]), f"Grant Permissions: {pkg}")
 
-        def _adb_apply_launcher(self):
+        def _selected_launcher_choice(self):
             label = self.var_launcher.get()
             choice = {"Projectivy (recommended)": "1", "Monet": "2", "TV Home": "3", "Keep current": "4"}.get(label, "1")
+            return label, choice
+
+        def _adb_apply_launcher(self):
+            label, choice = self._selected_launcher_choice()
 
             def _work(m):
                 if choice != "4":
@@ -791,6 +876,7 @@ def launch_gui() -> None:
                 chosen = m.configure_launcher(choice)
                 if choice != "4":
                     m.step_configure_hotkeys(chosen)
+                m.step_system_tweaks()
 
             self._run_post_adb(_work, f"Launcher: {label}")
 
@@ -815,19 +901,55 @@ def launch_gui() -> None:
         def _adb_jiostore_off(self):
             self._run_post_adb(lambda m: print("  [+] JioStore frozen:", m.jiostore_set(False)), "JioStore Freeze")
 
-        def _adb_full_setup(self):
+        def _adb_jiostore_guided(self):
+            def _prompt_freeze():
+                if messagebox.askokcancel(
+                    "JioStore Open on TV",
+                    "JioStore (com.jio.store) has been launched on your TV.\n\n"
+                    "Use your TV remote to install Zee5 / SonyLIV / Hotstar, "
+                    "then click OK to immediately freeze JioStore again.",
+                ):
+                    self._adb_jiostore_off()
+
+            self._run_post_adb(lambda m: m.launch_jiostore_for_install(), "JioStore Guided Launch", on_done=_prompt_freeze)
+
+        def _adb_install_fakegms(self):
+            inc_fs = self.var_with_fakestore.get()
             self._run_post_adb(
-                lambda m: m.full_one_click_setup("1"),
-                "1-Click Full Setup (Projectivy)",
+                lambda m: m.install_fakegms(include_fakestore=inc_fs),
+                "FakeGMS (microG GmsCore)" + (" + FakeStore" if inc_fs else ""),
+            )
+
+        def _adb_voice_diag(self):
+            self._run_post_adb(lambda m: m.diagnose_voice_status(), "Voice & Remote Diagnostics")
+
+        def _adb_voice_repair(self):
+            self._run_post_adb(lambda m: m.repair_voice_assistant(), "Voice Assistant Repair")
+
+        def _adb_install_micbridge(self):
+            self._run_post_adb(lambda m: m.install_and_enable_micbridge(), "Install & Enable MicBridge")
+
+        def _adb_full_setup(self):
+            label, choice = self._selected_launcher_choice()
+            inc_gms = self.var_with_fakegms.get()
+            inc_fs = self.var_with_fakestore.get()
+            self._run_post_adb(
+                lambda m: m.full_one_click_setup(
+                    launcher_choice=choice,
+                    include_fakegms=inc_gms,
+                    include_fakestore=inc_fs,
+                ),
+                f"1-Click Full Setup ({label})" + (" + FakeGMS" if inc_gms else ""),
                 on_done=lambda: self._load_creds_to_form(True),
             )
 
         def _adb_revert_stock(self):
-            def _work():
-                import post_adb_setup
-                post_adb_setup.step_revert_stock()
-                self.after(0, lambda: self._append(self.txt_adb, "[+] Stock Jio apps/services restored."))
-            threading.Thread(target=_work, daemon=True).start()
+            if not messagebox.askyesno(
+                "Revert Stock Jio",
+                "Restore stock Jio launcher, TR-069, OTA updaters, and bloatware services?",
+            ):
+                return
+            self._run_post_adb(lambda m: m.step_revert_stock(), "Revert Stock Jio")
 
         # ---- Tab 3 ACS Query & Proxy ----
         def _load_creds_to_form(self, silent: bool = False):
@@ -1056,11 +1178,19 @@ def main():
     except Exception:
         pass
     ap = argparse.ArgumentParser(description="Jio STB Toolkit Pro")
-    ap.add_argument("--cli", dest="cmd", choices=["doctor", "reset-adapters", "extract-creds", "mock-acs", "parse-pcap"], help="Run headless CLI subcommand")
+    ap.add_argument(
+        "--cli",
+        dest="cmd",
+        choices=["doctor", "reset-adapters", "extract-creds", "mock-acs", "parse-pcap", "post-adb"],
+        help="Run headless CLI subcommand",
+    )
     ap.add_argument("extra", nargs="*", help="Extra arguments for CLI subcommand")
-    args = ap.parse_args()
+    args, unknown = ap.parse_known_args()
     if args.cmd:
+        args.extra = (args.extra or []) + (unknown or [])
         sys.exit(run_cli(args))
+    if unknown:
+        ap.error(f"unrecognized arguments: {' '.join(unknown)}")
     try:
         launch_gui()
     except SystemExit:

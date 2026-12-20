@@ -41,6 +41,50 @@ def ensure_runtime_dirs() -> None:
     CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def ensure_embedded_apks() -> None:
+    """One-time copy of embedded apks/ next to the executable when built with -EmbedApks."""
+    try:
+        src = RES_DIR / "apks"
+        dst = APP_DIR / "apks"
+        if dst.exists() or not src.is_dir():
+            return
+        if not any(src.glob("*.apk")):
+            return
+        shutil.copytree(src, dst)
+    except Exception:
+        pass
+
+
+def find_apks_dir() -> Path:
+    """Locate bundled utility APKs directory (next to exe, embedded, or staged_tools)."""
+    ensure_embedded_apks()
+    candidates = [
+        APP_DIR / "apks",
+        RES_DIR / "apks",
+        APP_DIR.parent / "apks",
+        APP_DIR.parent / "staged_tools" / "apks",
+        APP_DIR.parent.parent / "staged_tools" / "apks",
+    ]
+    for cand in candidates:
+        if cand.is_dir() and any(cand.glob("*.apk")):
+            return cand
+    return APKS_DIR
+
+
+def get_writable_apks_dir() -> Path:
+    """Return a writable directory for caching/downloading APKs (prefers APP_DIR/apks)."""
+    for cand in (APP_DIR / "apks", APP_DIR.parent.parent / "staged_tools" / "apks"):
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            probe = cand / ".write_test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return cand
+        except OSError:
+            continue
+    return APKS_DIR
+
+
 def ensure_embedded_platform_tools() -> None:
     """One-time copy of the embedded platform-tools next to the executable.
 
@@ -67,7 +111,9 @@ def ensure_embedded_platform_tools() -> None:
 def find_adb_binary() -> str:
     """Locate official Google platform-tools adb binary across Windows/Linux/macOS."""
     ensure_embedded_platform_tools()
-    is_win = platform.system().lower().startswith("win")
+    sys_low = platform.system().lower()
+    is_win = sys_low.startswith("win")
+    plat_dir = "windows" if is_win else ("darwin" if "darwin" in sys_low else "linux")
     exe_name = "adb.exe" if is_win else "adb"
     candidates = [
         APP_DIR / "platform-tools" / exe_name,
@@ -75,6 +121,7 @@ def find_adb_binary() -> str:
         RES_DIR / "platform-tools" / exe_name,
         RES_DIR / "bin" / exe_name,
         APP_DIR.parent / "platform-tools" / exe_name,
+        APP_DIR.parent / "staged_tools" / plat_dir / "platform-tools" / exe_name,
     ]
     for cand in candidates:
         if cand.is_file():

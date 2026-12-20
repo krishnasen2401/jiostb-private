@@ -276,13 +276,16 @@ class ProxyHandler(socketserver.BaseRequestHandler):
 
 
 def main():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+    from runtime_paths import APP_DIR, LOGS_DIR, ensure_runtime_dirs
+
+    ensure_runtime_dirs()
+    base_dir = str(APP_DIR)
     parser = argparse.ArgumentParser(description="HTTP/HTTPS monitoring proxy")
     parser.add_argument("--bind", default="0.0.0.0", help="Listen address (default 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8888, help="Listen port (default 8888)")
-    parser.add_argument("--traffic-log", default=os.path.join(base_dir, "logs", "proxy_traffic.log"))
-    parser.add_argument("--downloads-log", default=os.path.join(base_dir, "logs", "download_urls.txt"))
-    parser.add_argument("--pid-file", default=os.path.join(base_dir, "logs", "proxy.pid"))
+    parser.add_argument("--traffic-log", default=str(LOGS_DIR / "proxy_traffic.log"))
+    parser.add_argument("--downloads-log", default=str(LOGS_DIR / "download_urls.txt"))
+    parser.add_argument("--pid-file", default=str(LOGS_DIR / "proxy.pid"))
     parser.add_argument("--block-ext", default="", help="Comma-separated extensions to block (e.g. .zip,.img)")
     args = parser.parse_args()
 
