@@ -25,9 +25,11 @@ echo   [5] JHS Priority (Start eMudhra first, auto-fallback to RILROOTCA)
 echo   [6] Online Relay Hijack (Forward Inform/401 to Real Jio ACS or Tunnel/Proxy -^> Hijack Empty POST)
 echo   [7] FerroSTB Parity Mode (Win7 Safe: GenieACS Headers + Single Session Cookie)
 echo   [8] Offline Local 401 Digest Mode (Simulated CPEDigestLogin 401 Challenge)
+echo   [9] Disable SSL / No Keys (Plain HTTP Fallback - rejects TLS, waits for HTTP CWMP)
+echo   [10] Manual: RILROOTCA 2024+2009 Only (2024 rootca.crt + 2009 RILROOTCA - Locked Cert)
 echo.
 set MODEL_CHOICE=1
-set /p MODEL_CHOICE="Enter choice [1-8, default 1]: "
+set /p MODEL_CHOICE="Enter choice [1-10, default 1]: "
 
 set STB_MODEL=auto
 set EXTRA_PS_FLAGS=
@@ -39,6 +41,8 @@ if "%MODEL_CHOICE%"=="5" goto :MODE_5
 if "%MODEL_CHOICE%"=="6" goto :MODE_6
 if "%MODEL_CHOICE%"=="7" goto :MODE_7
 if "%MODEL_CHOICE%"=="8" goto :MODE_8
+if "%MODEL_CHOICE%"=="9" goto :MODE_9
+if "%MODEL_CHOICE%"=="10" goto :MODE_10
 echo [+] Configured for Auto-Detect Zero-401 (Dual Auto-Switching eMudhra + RILROOTCA + GenieACS Headers)
 goto :MODE_DONE
 
@@ -123,6 +127,18 @@ goto :MODE_DONE
 set STB_MODEL=auto
 set EXTRA_PS_FLAGS=-Local401
 echo [+] Offline Local 401 Digest Mode enabled (issues CPEDigestLogin 401 challenge + GenieACS headers)
+goto :MODE_DONE
+
+:MODE_9
+set STB_MODEL=auto
+set EXTRA_PS_FLAGS=-NoSsl
+echo [+] Disable SSL / No Keys Mode enabled (rejects TLS ClientHello; serves plain HTTP CWMP on fallback)
+goto :MODE_DONE
+
+:MODE_10
+set STB_MODEL=rilrootca_2024
+set EXTRA_PS_FLAGS=-LockCert
+echo [+] Manual Mode: Locked to RILROOTCA 2024+2009 chain (acs_chain_2024_and_2009.pem)
 
 :MODE_DONE
 

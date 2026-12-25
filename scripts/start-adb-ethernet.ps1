@@ -6,6 +6,7 @@ param(
     [switch]$Relay,
     [switch]$FerroStb,
     [switch]$Local401,
+    [switch]$NoSsl,
     [string]$UpstreamHost = '',
     [string]$UpstreamPort = '',
     [string]$ProxyUrl = '',
@@ -62,6 +63,7 @@ $env:ENABLE_UPSTREAM_RELAY = if ($Relay) { '1' } else { '0' }
 $env:ENABLE_401_CHALLENGE = if ($Relay) { '1' } else { '0' }
 $env:FERROSTB_MODE = if ($FerroStb) { '1' } else { '0' }
 $env:LOCAL_401 = if ($Local401) { '1' } else { '0' }
+$env:NO_SSL = if ($NoSsl) { '1' } else { '0' }
 if ($UpstreamHost) { $env:REAL_ACS_IP = $UpstreamHost }
 if ($UpstreamPort) { $env:REAL_ACS_PORT = $UpstreamPort }
 if ($ProxyUrl) { $env:UPSTREAM_PROXY = $ProxyUrl }
@@ -72,6 +74,7 @@ if ($LockCert) { $acsArgs += '--lock-cert' }
 if ($Relay) { $acsArgs += @('--relay', '--challenge-401') }
 if ($FerroStb) { $acsArgs += '--ferrostb' }
 if ($Local401) { $acsArgs += '--local-401' }
+if ($NoSsl) { $acsArgs += '--no-ssl' }
 if ($UpstreamHost) { $acsArgs += @('--upstream-host', "`"$UpstreamHost`"") }
 if ($UpstreamPort) { $acsArgs += @('--upstream-port', $UpstreamPort) }
 if ($ProxyUrl) { $acsArgs += @('--proxy', "`"$ProxyUrl`"") }

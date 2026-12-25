@@ -239,7 +239,8 @@ tuABhXzyODVQ6JdLhzO3+6Jb
 import argparse
 _parser = argparse.ArgumentParser(add_help=False)
 _parser.add_argument("--cert", type=str, default=None)
-_parser.add_argument("--model", type=str, default="auto", choices=["auto", "universal", "jms", "jhs", "legacy", "rilrootca", "emudhra"])
+_parser.add_argument("--model", type=str, default="auto", choices=["auto", "universal", "jms", "jhs", "legacy", "rilrootca", "rilrootca_2024", "emudhra"])
+_parser.add_argument("--no-ssl", action="store_true", default=False, help="Disable TLS/keys (reject TLS ClientHello, accept plain HTTP /ftacs-digest/ACS)")
 _parser.add_argument("--lock-cert", action="store_true", default=False, help="Pin selected certificate without auto-switching on TLS alert")
 _parser.add_argument("--relay", action="store_true", default=False, help="Enable online upstream relay to Real Jio ACS (49.40.134.113:8443)")
 _parser.add_argument("--challenge-401", action="store_true", default=False, help="Relay real 401 Digest challenge when online relay is active")
@@ -256,6 +257,7 @@ _cli_args, _ = _parser.parse_known_args()
 
 FERROSTB_MODE = bool(_cli_args.ferrostb or os.environ.get("FERROSTB_MODE", "").lower() in ("1", "true", "yes"))
 LOCAL_401 = bool(_cli_args.local_401 or os.environ.get("LOCAL_401", "").lower() in ("1", "true", "yes"))
+NO_SSL = bool(_cli_args.no_ssl or os.environ.get("NO_SSL", "").lower() in ("1", "true", "yes"))
 HEADER_STYLE = "genieacs" if FERROSTB_MODE else _cli_args.header_style
 
 _model_env = os.environ.get("STB_MODEL", "auto").lower()
@@ -263,16 +265,21 @@ TARGET_MODEL = _cli_args.model if _cli_args.model != "auto" else _model_env
 
 FORGED_CERT_PATH = os.path.join(BASE_DIR, "forged_chain.pem")
 ACS_CERT_PATH = os.path.join(BASE_DIR, "acs_chain.pem")
+_acs_2024_root = os.path.join(BASE_DIR, "acs_chain_2024_and_2009.pem")
+_acs_2024_exp = os.path.join(BASE_DIR, "experiments", "unlock-25-1-9-test", "acs_chain_2024_and_2009.pem")
+ACS_2024_CERT_PATH = _acs_2024_root if os.path.exists(_acs_2024_root) else _acs_2024_exp
 CUSTOM_CERT_PATH = os.path.abspath(_cli_args.cert) if (_cli_args.cert and os.path.exists(_cli_args.cert)) else None
 LOCK_CERT = bool(
     CUSTOM_CERT_PATH
     or _cli_args.lock_cert
     or os.environ.get("LOCK_CERT", "").lower() in ("1", "true", "yes")
-    or TARGET_MODEL in ("rilrootca", "emudhra")
+    or TARGET_MODEL in ("rilrootca", "rilrootca_2024", "emudhra")
 )
 
 if CUSTOM_CERT_PATH:
     CERT_FILE = CUSTOM_CERT_PATH
+elif TARGET_MODEL == "rilrootca_2024" and os.path.exists(ACS_2024_CERT_PATH):
+    CERT_FILE = ACS_2024_CERT_PATH
 elif TARGET_MODEL in ("jms", "legacy", "rilrootca") and os.path.exists(ACS_CERT_PATH):
     CERT_FILE = ACS_CERT_PATH
 else:
@@ -482,9 +489,10 @@ def create_ssl_context(cert_path):
         log(f"[WARN] Failed to load certificate {cert_path}: {e}")
         return None
 
-ctx_forged = create_ssl_context(FORGED_CERT_PATH)
-ctx_acs = create_ssl_context(ACS_CERT_PATH)
-ctx_custom = create_ssl_context(CUSTOM_CERT_PATH)
+ctx_forged = None if NO_SSL else create_ssl_context(FORGED_CERT_PATH)
+ctx_acs = None if NO_SSL else create_ssl_context(ACS_CERT_PATH)
+ctx_acs_2024 = None if NO_SSL else create_ssl_context(ACS_2024_CERT_PATH)
+ctx_custom = None if NO_SSL else create_ssl_context(CUSTOM_CERT_PATH)
 
 CLIENT_CERT_MAP = {}
 FAILED_CERTS_BY_IP = {}
@@ -492,46 +500,67 @@ PATCHED_WARNED_IPS = set()
 CLIENT_CERT_LOCK = threading.Lock()
 
 def get_client_context(client_ip):
+    if NO_SSL:
+        return None
     with CLIENT_CERT_LOCK:
         if client_ip in CLIENT_CERT_MAP:
             return CLIENT_CERT_MAP[client_ip]
         if ctx_custom:
             return ctx_custom
+        if TARGET_MODEL == "rilrootca_2024" and ctx_acs_2024:
+            return ctx_acs_2024
         if TARGET_MODEL in ("jms", "legacy", "rilrootca") and ctx_acs:
             return ctx_acs
-        return ctx_forged if ctx_forged else ctx_acs
+        return ctx_forged or ctx_acs or ctx_acs_2024
 
 def switch_client_context(client_ip, failed_ctx):
+    if NO_SSL:
+        return None
     with CLIENT_CERT_LOCK:
         failed_name = get_cert_name(failed_ctx)
         failed_set = FAILED_CERTS_BY_IP.setdefault(client_ip, set())
         failed_set.add(failed_name)
         if LOCK_CERT:
             return None
-        if failed_ctx == ctx_forged and ctx_acs and "RILROOTCA" not in failed_set:
-            CLIENT_CERT_MAP[client_ip] = ctx_acs
-            return "RILROOTCA (acs_chain.pem)"
-        elif failed_ctx == ctx_acs and ctx_forged and "eMudhra" not in failed_set:
-            CLIENT_CERT_MAP[client_ip] = ctx_forged
-            return "eMudhra (forged_chain.pem)"
+        candidates = [
+            (ctx_acs, "RILROOTCA", "RILROOTCA (acs_chain.pem)"),
+            (ctx_acs_2024, "RILROOTCA-2024", "RILROOTCA-2024 (acs_chain_2024_and_2009.pem)"),
+            (ctx_forged, "eMudhra", "eMudhra (forged_chain.pem)"),
+        ]
+        start_idx = 0
+        for idx, (cand_ctx, _, _) in enumerate(candidates):
+            if cand_ctx == failed_ctx:
+                start_idx = (idx + 1) % len(candidates)
+                break
+        for offset in range(len(candidates)):
+            cand_ctx, cand_name, cand_label = candidates[(start_idx + offset) % len(candidates)]
+            if cand_ctx and cand_ctx != failed_ctx and cand_name not in failed_set:
+                CLIENT_CERT_MAP[client_ip] = cand_ctx
+                return cand_label
         return None
 
 def is_both_certs_rejected(client_ip):
     with CLIENT_CERT_LOCK:
         failed_set = FAILED_CERTS_BY_IP.get(client_ip, set())
-        both = ("eMudhra" in failed_set and "RILROOTCA" in failed_set)
+        available = set()
+        if ctx_forged: available.add("eMudhra")
+        if ctx_acs: available.add("RILROOTCA")
+        if ctx_acs_2024: available.add("RILROOTCA-2024")
+        both = bool(available) and available.issubset(failed_set)
         if both and client_ip not in PATCHED_WARNED_IPS:
             PATCHED_WARNED_IPS.add(client_ip)
             return True
         return False
 
 def get_cert_name(ctx_obj):
+    if ctx_obj is None: return "NoSSL"
     if ctx_obj == ctx_forged: return "eMudhra"
     if ctx_obj == ctx_acs: return "RILROOTCA"
+    if ctx_obj == ctx_acs_2024: return "RILROOTCA-2024"
     return "Custom"
 
 # Default ctx reference for backwards compatibility
-ctx = ctx_custom if ctx_custom else (ctx_acs if TARGET_MODEL in ("jms", "legacy", "rilrootca") and ctx_acs else (ctx_forged if ctx_forged else ctx_acs))
+ctx = None if NO_SSL else (ctx_custom if ctx_custom else (ctx_acs_2024 if TARGET_MODEL == "rilrootca_2024" and ctx_acs_2024 else (ctx_acs if TARGET_MODEL in ("jms", "legacy", "rilrootca") and ctx_acs else (ctx_forged or ctx_acs or ctx_acs_2024))))
 
 def parse_cookie(headers):
     cookie_header = headers.get("cookie", "")
@@ -925,42 +954,61 @@ def handle(conn, addr):
         srv_port = conn.getsockname()[1]
     except Exception:
         srv_port = "?"
-    is_tr069_port = srv_port in (8443, 9443, 7443, 7547)
+    is_tr069_port = srv_port in (80, 7443, 7547, 8080, 8443, 9443)
     cid = f"{addr[0]}:{addr[1]} [:{srv_port}]"
     log(f"TCP connect from {cid}", to_stdout=is_tr069_port)
     sni_label = peek_tls_sni(conn)
-    client_ctx = get_client_context(addr[0])
-    try:
-        s = client_ctx.wrap_socket(conn, server_side=True)
-        active_name = get_cert_name(client_ctx)
-        log(f"TLS ok {cid} [{active_name}] [sni={sni_label}]", to_stdout=is_tr069_port)
+    if sni_label == "non-tls":
+        s = conn
+        log(f"HTTP (plain/no-ssl) ok {cid}", to_stdout=is_tr069_port)
         if is_tr069_port and addr[0] not in ("127.0.0.1", "::1"):
             start_parallel_adb_poller(addr[0])
-    except Exception as e:
-        if is_tr069_port:
-            err_str = str(e)
-            log(f"TLS fail {cid} [sni={sni_label}]: {type(e).__name__}: {err_str}", to_stdout=True)
-            if "CERTIFICATE_EXPIRED" in err_str.upper():
-                log(f"{cid} [!] CLOCK/NTP MISMATCH: STB clock is outside cert validity window (e.g. 1970 or pre-May 2025). Ensure UDP 123 NTP is reaching captive_lab/captive_wifi_lab and w32time is stopped.", to_stdout=True)
-            if "CERTIFICATE_UNKNOWN" in err_str or "CERTIFICATE_EXPIRED" in err_str.upper() or "SSL" in type(e).__name__:
-                switched_to = switch_client_context(addr[0], client_ctx)
-                if switched_to:
-                    log(f"{cid} [!] STB TR-069 rejected active certificate ({get_cert_name(client_ctx)}). Automatically switched to {switched_to} for next connection (retry in ~10s)!", to_stdout=True)
-                elif is_both_certs_rejected(addr[0]):
-                    log(f"{cid} [!] PATCHED FIRMWARE DETECTED (e.g. 11.4.5+ Nov 2026+): STB rejected BOTH eMudhra and RILROOTCA!", to_stdout=True)
-                else:
-                    active_name = get_cert_name(client_ctx)
-                    lock_note = " (manual lock active -- auto-switch disabled)" if LOCK_CERT else ""
-                    log(f"{cid} [!] STB TR-069 rejected {active_name} cert{lock_note}.", to_stdout=True)
-        else:
-            # 3rd-party Android app (Google services, Jio ads, analytics) probed port 443 with public CAs.
-            # Log quietly once per unique SNI to mock_acs.log so user terminal stdout stays clean.
-            if len(_PORT443_SNIS_LOGGED) < 60 and sni_label not in _PORT443_SNIS_LOGGED:
-                _PORT443_SNIS_LOGGED.add(sni_label)
-                log(f"TLS fail {cid} [sni={sni_label}]: {type(e).__name__}: {e} (port {srv_port} background app traffic)", to_stdout=False)
+    elif NO_SSL:
+        log(
+            f"[NO-SSL] Rejected TLS ClientHello from {cid} [sni={sni_label}] (SSL/keys disabled -- waiting for plain HTTP fallback)",
+            to_stdout=is_tr069_port,
+        )
         try: conn.close()
         except: pass
         return
+    else:
+        client_ctx = get_client_context(addr[0])
+        if client_ctx is None:
+            log(f"TLS fail {cid} [sni={sni_label}]: no SSL certificate context loaded", to_stdout=is_tr069_port)
+            try: conn.close()
+            except: pass
+            return
+        try:
+            s = client_ctx.wrap_socket(conn, server_side=True)
+            active_name = get_cert_name(client_ctx)
+            log(f"TLS ok {cid} [{active_name}] [sni={sni_label}]", to_stdout=is_tr069_port)
+            if is_tr069_port and addr[0] not in ("127.0.0.1", "::1"):
+                start_parallel_adb_poller(addr[0])
+        except Exception as e:
+            if is_tr069_port:
+                err_str = str(e)
+                log(f"TLS fail {cid} [sni={sni_label}]: {type(e).__name__}: {err_str}", to_stdout=True)
+                if "CERTIFICATE_EXPIRED" in err_str.upper():
+                    log(f"{cid} [!] CLOCK/NTP MISMATCH: STB clock is outside cert validity window (e.g. 1970 or pre-May 2025). Ensure UDP 123 NTP is reaching captive_lab/captive_wifi_lab and w32time is stopped.", to_stdout=True)
+                if "CERTIFICATE_UNKNOWN" in err_str or "CERTIFICATE_EXPIRED" in err_str.upper() or "SSL" in type(e).__name__:
+                    switched_to = switch_client_context(addr[0], client_ctx)
+                    if switched_to:
+                        log(f"{cid} [!] STB TR-069 rejected active certificate ({get_cert_name(client_ctx)}). Automatically switched to {switched_to} for next connection (retry in ~10s)!", to_stdout=True)
+                    elif is_both_certs_rejected(addr[0]):
+                        log(f"{cid} [!] PATCHED OR UNRECOGNIZED CERT PINNING: STB rejected all available chains (eMudhra, RILROOTCA-2009, RILROOTCA-2024). Try Mode [9] Disable SSL (No Keys / Plain HTTP) to test HTTP fallback.", to_stdout=True)
+                    else:
+                        active_name = get_cert_name(client_ctx)
+                        lock_note = " (manual lock active -- auto-switch disabled)" if LOCK_CERT else ""
+                        log(f"{cid} [!] STB TR-069 rejected {active_name} cert{lock_note}.", to_stdout=True)
+            else:
+                # 3rd-party Android app (Google services, Jio ads, analytics) probed port 443 with public CAs.
+                # Log quietly once per unique SNI to mock_acs.log so user terminal stdout stays clean.
+                if len(_PORT443_SNIS_LOGGED) < 60 and sni_label not in _PORT443_SNIS_LOGGED:
+                    _PORT443_SNIS_LOGGED.add(sni_label)
+                    log(f"TLS fail {cid} [sni={sni_label}]: {type(e).__name__}: {e} (port {srv_port} background app traffic)", to_stdout=False)
+            try: conn.close()
+            except: pass
+            return
 
     rf = s.makefile("rb")
     conn_sess = None
@@ -1009,7 +1057,8 @@ def handle(conn, addr):
 
             # ---- JMSC200A / AIRFIBER BOOTSTRAP ACCOUNT REQUEST ----
             if "request_account" in path:
-                body_resp = b'{"status":"SUCCESS","acsUrl":"https://acs.oss.jio.com:8443/ftacs-digest/ACS"}'
+                scheme = "http" if NO_SSL else "https"
+                body_resp = f'{{"status":"SUCCESS","acsUrl":"{scheme}://acs.oss.jio.com:8443/ftacs-digest/ACS"}}'.encode("utf-8")
                 date_hdr = get_http_date().encode()
                 resp_headers = {
                     "Server": "nginx/1.30.1",
@@ -1324,15 +1373,24 @@ def main():
         log("  Jio STB Universal Mock ACS (Relay + Standalone Dual)    ")
         log(f"  Packet Log: {PACKET_LOG_FILE}")
         
-        initial_cert = get_cert_name(get_client_context("0.0.0.0"))
-        lock_label = "LOCKED (Manual Single-Cert)" if LOCK_CERT else "Dual Auto-Switch Enabled"
-        log(f"  Target STB Family: {TARGET_MODEL.upper()} Series ({lock_label})")
-        log(f"  Initial Certificate: {initial_cert} ({os.path.basename(CERT_FILE)})")
-        log("  Available Chains: eMudhra (forged_chain.pem) + RILROOTCA (acs_chain.pem)")
-        if LOCK_CERT:
-            log("  Runtime Failover: Disabled (--lock-cert / manual cert attack mode)")
+        with CLIENT_CERT_LOCK:
+            CLIENT_CERT_MAP.clear()
+            FAILED_CERTS_BY_IP.clear()
+            PATCHED_WARNED_IPS.clear()
+
+        if NO_SSL:
+            log(f"  Target STB Family: {TARGET_MODEL.upper()} Series (SSL DISABLED)")
+            log("  SSL Mode: DISABLED (No Keys / Plain HTTP Fallback Only)")
         else:
-            log("  Runtime Failover: Instant auto-switch between eMudhra and RILROOTCA on TLS alert")
+            initial_cert = get_cert_name(get_client_context("0.0.0.0"))
+            lock_label = "LOCKED (Manual Single-Cert)" if LOCK_CERT else "Triple Auto-Switch Enabled"
+            log(f"  Target STB Family: {TARGET_MODEL.upper()} Series ({lock_label})")
+            log(f"  Initial Certificate: {initial_cert} ({os.path.basename(CERT_FILE)})")
+            log("  Available Chains: eMudhra + RILROOTCA (2009) + RILROOTCA-2024")
+            if LOCK_CERT:
+                log("  Runtime Failover: Disabled (--lock-cert / manual cert attack mode)")
+            else:
+                log("  Runtime Failover: Auto-switch across eMudhra -> RILROOTCA (2009) -> RILROOTCA-2024 on TLS alert")
         
         # Upstream relay is opt-in; default is rock-solid offline standalone (GenieACS/FerroSTB header parity)
         relay_requested = _cli_args.relay or os.environ.get("ENABLE_UPSTREAM_RELAY", "").lower() in ("1", "true", "yes")

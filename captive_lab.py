@@ -366,6 +366,17 @@ def log_captive_http_request(raw_bytes, client_ip, log_path):
 
 def handle_http_portal(conn, addr):
     try:
+        peek = b""
+        try:
+            peek = conn.recv(2048, socket.MSG_PEEK)
+        except Exception:
+            peek = b""
+        if peek:
+            peek_low = peek.decode('latin1', errors='ignore').lower()
+            if any(k in peek_low for k in ("/ftacs-digest", "request_account", "soapaction", "<cwmp:", "cwmp:inform")):
+                import mock_acs
+                mock_acs.handle(conn, addr)
+                return
         data = conn.recv(2048)
         date_hdr = get_http_date()
         if data:
